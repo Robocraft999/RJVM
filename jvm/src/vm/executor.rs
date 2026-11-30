@@ -27,6 +27,25 @@ macro_rules! wrap_error {
     };
 }
 
+macro_rules! generate_i_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        {
+            let value2 = $thread.call_stack.pop_operand_value();
+            let value1 = $thread.call_stack.pop_operand_value();
+            let (Some(Value::Integer($var1)), Some(Value::Integer($var2))) = (value1, value2) else {
+                warn!("dat sin nich zwee ints to keck");
+                return Some(Err(VmError::ValidationError("Expected two ints".to_string())));
+            };
+            let res = match($body) {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            debug!("Integer ARITHMETIC {}&{}={}", $var1, $var2, res);
+            $thread.call_stack.push_operand_value(Value::Integer(res));
+        }
+    };
+}
+
 pub fn execute<'a>(ctx: Context<'a, '_>, class_and_method: &ClassAndMethod<'a>) -> VMPartialResult<Option<Value>> {
     if ctx.vm.class_manager.expect_class_state(class_and_method.class.id, &ClassLoadingState::LOADED){
         unreachable!("Class {} has to be initialized to call {} upon", class_and_method.class.name, class_and_method.format());
@@ -244,7 +263,8 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                     }
                 }
 
-                Instruction::IADD => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2)))),
+                //Instruction::IADD => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2)))),
+                Instruction::IADD => generate_i_arithmetic!(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2))),
                 Instruction::LADD => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2)))),
                 Instruction::FADD => wrap_error!(execute_f_arithmetic(ctx.thread, |val1, val2| Ok(val1 + val2))),
                 Instruction::DADD => wrap_error!(execute_d_arithmetic(ctx.thread, |val1, val2| Ok(val1 + val2))),
