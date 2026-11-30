@@ -27,22 +27,48 @@ macro_rules! wrap_error {
     };
 }
 
-macro_rules! generate_i_arithmetic {
-    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+macro_rules! generate_arithmetic {
+    ($thread:expr, $left:path, $right:path, $res:path, |$var1:ident, $var2:ident| $body:expr) => {
         {
             let value2 = $thread.call_stack.pop_operand_value();
             let value1 = $thread.call_stack.pop_operand_value();
-            let (Some(Value::Integer($var1)), Some(Value::Integer($var2))) = (value1, value2) else {
-                warn!("dat sin nich zwee ints to keck");
-                return Some(Err(VmError::ValidationError("Expected two ints".to_string())));
+            let (Some($left($var1)), Some($right($var2))) = (value1, value2) else {
+                return Some(Err(VmError::ValidationError(format!("Incorrect stack contents, expected: {}&{}", stringify!($left), stringify!($right)))));
             };
-            let res = match($body) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            debug!("Integer ARITHMETIC {}&{}={}", $var1, $var2, res);
-            $thread.call_stack.push_operand_value(Value::Integer(res));
+            let res = $body;
+            debug!("{} ARITHMETIC {}&{}={}", stringify!($res), $var1, $var2, res);
+            $thread.call_stack.push_operand_value($res(res));
         }
+    };
+}
+
+macro_rules! generate_i_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        generate_arithmetic!($thread, Value::Integer, Value::Integer, Value::Integer, |$var1, $var2| $body)
+    };
+}
+
+macro_rules! generate_l_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        generate_arithmetic!($thread, Value::Long, Value::Long, Value::Long, |$var1, $var2| $body)
+    };
+}
+
+macro_rules! generate_f_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        generate_arithmetic!($thread, Value::Float, Value::Float, Value::Float, |$var1, $var2| $body)
+    };
+}
+
+macro_rules! generate_d_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        generate_arithmetic!($thread, Value::Double, Value::Double, Value::Double, |$var1, $var2| $body)
+    };
+}
+
+macro_rules! generate_ji_arithmetic {
+    ($thread:expr, |$var1:ident, $var2:ident| $body:expr) => {
+        generate_arithmetic!($thread, Value::Long, Value::Integer, Value::Long, |$var1, $var2| $body)
     };
 }
 
@@ -277,21 +303,20 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                     }
                 }
 
-                //Instruction::IADD => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2)))),
-                Instruction::IADD => generate_i_arithmetic!(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2))),
-                Instruction::LADD => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_add(val2)))),
-                Instruction::FADD => wrap_error!(execute_f_arithmetic(ctx.thread, |val1, val2| Ok(val1 + val2))),
-                Instruction::DADD => wrap_error!(execute_d_arithmetic(ctx.thread, |val1, val2| Ok(val1 + val2))),
+                Instruction::IADD => generate_i_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_add(val2)),
+                Instruction::LADD => generate_l_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_add(val2)),
+                Instruction::FADD => generate_f_arithmetic!(ctx.thread, |val1, val2| val1 + val2),
+                Instruction::DADD => generate_d_arithmetic!(ctx.thread, |val1, val2| val1 + val2),
 
-                Instruction::ISUB => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_sub(val2)))),
-                Instruction::LSUB => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_sub(val2)))),
-                Instruction::FSUB => wrap_error!(execute_f_arithmetic(ctx.thread, |val1, val2| Ok(val1 - val2))),
-                Instruction::DSUB => wrap_error!(execute_d_arithmetic(ctx.thread, |val1, val2| Ok(val1 - val2))),
+                Instruction::ISUB => generate_i_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_sub(val2)),
+                Instruction::LSUB => generate_l_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_sub(val2)),
+                Instruction::FSUB => generate_f_arithmetic!(ctx.thread, |val1, val2| val1 - val2),
+                Instruction::DSUB => generate_d_arithmetic!(ctx.thread, |val1, val2| val1 - val2),
 
-                Instruction::IMUL => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_mul(val2)))),
-                Instruction::LMUL => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_mul(val2)))),
-                Instruction::FMUL => wrap_error!(execute_f_arithmetic(ctx.thread, |val1, val2| Ok(val1 * val2))),
-                Instruction::DMUL => wrap_error!(execute_d_arithmetic(ctx.thread, |val1, val2| Ok(val1 * val2))),
+                Instruction::IMUL => generate_i_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_mul(val2)),
+                Instruction::LMUL => generate_l_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_mul(val2)),
+                Instruction::FMUL => generate_f_arithmetic!(ctx.thread, |val1, val2| val1 * val2),
+                Instruction::DMUL => generate_d_arithmetic!(ctx.thread, |val1, val2| val1 * val2),
 
                 Instruction::IDIV => {
                     let value2 = ctx.thread.call_stack.pop_operand_value();
@@ -323,11 +348,11 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                         return Some(Err(VmError::ValidationError("Expected two longs".to_string())))
                     }
                 }
-                Instruction::FDIV => wrap_error!(execute_f_arithmetic(ctx.thread, |val1, val2| Ok(val1 / val2))),
-                Instruction::DDIV => wrap_error!(execute_d_arithmetic(ctx.thread, |val1, val2| Ok(val1 / val2))),
+                Instruction::FDIV => generate_f_arithmetic!(ctx.thread, |val1, val2| val1 / val2),
+                Instruction::DDIV => generate_d_arithmetic!(ctx.thread, |val1, val2| val1 / val2),
 
-                Instruction::IREM => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_rem(val2)))),
-                Instruction::LREM => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1.wrapping_rem(val2)))),
+                Instruction::IREM => generate_i_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_rem(val2)),
+                Instruction::LREM => generate_l_arithmetic!(ctx.thread, |val1, val2| val1.wrapping_rem(val2)),
 
                 Instruction::INEG => {
                     let value = wrap_error!(ctx.thread.call_stack.pop_operand_value().unwrap().expect_int());
@@ -342,31 +367,31 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                     ctx.thread.call_stack.push_operand_value(Value::Float(-value));
                 }
 
-                Instruction::ISHL => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1 << (val2 & 0x1f)))),
-                Instruction::LSHL => wrap_error!(execute_ji_arithmetic(ctx.thread, |val1, val2| Ok(val1 << (val2 & 0x3f)))),
-                Instruction::ISHR => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1 >> (val2 & 0x1f)))),
-                Instruction::LSHR => wrap_error!(execute_ji_arithmetic(ctx.thread, |val1, val2| Ok(val1 >> (val2 & 0x3f)))),
-                Instruction::IUSHR => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| {
+                Instruction::ISHL => generate_i_arithmetic!(ctx.thread, |val1, val2| val1 << (val2 & 0x1f)),
+                Instruction::LSHL => generate_ji_arithmetic!(ctx.thread, |val1, val2| val1 << (val2 & 0x3f)),
+                Instruction::ISHR => generate_i_arithmetic!(ctx.thread, |val1, val2| val1 >> (val2 & 0x1f)),
+                Instruction::LSHR => generate_ji_arithmetic!(ctx.thread, |val1, val2| val1 >> (val2 & 0x3f)),
+                Instruction::IUSHR => generate_i_arithmetic!(ctx.thread, |val1, val2| {
                     if val1 > 0{
-                        Ok(val1 >> (val2 & 0x1f))
+                        val1 >> (val2 & 0x1f)
                     } else {
-                        Ok(((val1 as u32) >> (val2 & 0x1f)) as i32)
+                        ((val1 as u32) >> (val2 & 0x1f)) as i32
                     }
-                })),
-                Instruction::LUSHR => wrap_error!(execute_ji_arithmetic(ctx.thread, |val1, val2| {
+                }),
+                Instruction::LUSHR => generate_ji_arithmetic!(ctx.thread, |val1, val2| {
                     if val1 > 0{
-                        Ok(val1 >> (val2 & 0x1f))
+                        val1 >> (val2 & 0x1f)
                     } else {
-                        Ok(((val1 as u64) >> (val2 & 0x1f)) as i64)
+                        ((val1 as u64) >> (val2 & 0x1f)) as i64
                     }
-                })),
+                }),
 
-                Instruction::IAND => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1 & val2))),
-                Instruction::LAND => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1 & val2))),
-                Instruction::IOR  => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1 | val2))),
-                Instruction::LOR  => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1 | val2))),
-                Instruction::IXOR => wrap_error!(execute_i_arithmetic(ctx.thread, |val1, val2| Ok(val1 ^ val2))),
-                Instruction::LXOR => wrap_error!(execute_l_arithmetic(ctx.thread, |val1, val2| Ok(val1 ^ val2))),
+                Instruction::IAND => generate_i_arithmetic!(ctx.thread, |val1, val2| val1 & val2),
+                Instruction::LAND => generate_l_arithmetic!(ctx.thread, |val1, val2| val1 & val2),
+                Instruction::IOR  => generate_i_arithmetic!(ctx.thread, |val1, val2| val1 | val2),
+                Instruction::LOR  => generate_l_arithmetic!(ctx.thread, |val1, val2| val1 | val2),
+                Instruction::IXOR => generate_i_arithmetic!(ctx.thread, |val1, val2| val1 ^ val2),
+                Instruction::LXOR => generate_l_arithmetic!(ctx.thread, |val1, val2| val1 ^ val2),
                 Instruction::IINC(index, amount) => {
                     if let Some(Value::Integer(value)) = ctx.thread.call_stack.load_local(*index as usize){
                         ctx.thread.call_stack.store_local(Value::Integer(value + *amount as i32), *index as usize);
@@ -1162,76 +1187,6 @@ fn execute_i_cmp<F: FnOnce(i32, i32) -> bool>(thread: &JavaThread, offset: u16, 
         thread.call_stack.set_pc(offset);
     }
     jump
-}
-
-fn execute_i_arithmetic<F: FnOnce(i32, i32) -> VMResult<i32>>(thread: &JavaThread, f: F) -> VMResult<()> {
-    let value2 = thread.call_stack.pop_operand_value();
-    let value1 = thread.call_stack.pop_operand_value();
-    if let (Some(Value::Integer(val1)), Some(Value::Integer(val2))) = (value1, value2){
-        let res = f(val1, val2)?;
-        debug!("Integer ARITHMETIC {val1}&{val2}={res}");
-        thread.call_stack.push_operand_value(Value::Integer(res));
-        Ok(())
-    } else {
-        warn!("dat sin nich zwee ints to keck");
-        Err(VmError::ValidationError("Expected two ints".to_string()))
-    }
-}
-
-fn execute_l_arithmetic<F: FnOnce(i64, i64) -> VMResult<i64>>(thread: &JavaThread, f: F) -> VMResult<()> {
-    let value2 = thread.call_stack.pop_operand_value();
-    let value1 = thread.call_stack.pop_operand_value();
-    if let (Some(Value::Long(val1)), Some(Value::Long(val2))) = (value1, value2){
-        let res = f(val1, val2)?;
-        debug!("Long ARITHMETIC {val1}&{val2}={res}");
-        thread.call_stack.push_operand_value(Value::Long(res));
-        Ok(())
-    } else {
-        warn!("dat sin nich zwee longs to keck");
-        Err(VmError::ValidationError("Expected two longs".to_string()))
-    }
-}
-
-fn execute_f_arithmetic<F: FnOnce(f32, f32) -> VMResult<f32>>(thread: &JavaThread, f: F) -> VMResult<()> {
-    let value2 = thread.call_stack.pop_operand_value();
-    let value1 = thread.call_stack.pop_operand_value();
-    if let (Some(Value::Float(val1)), Some(Value::Float(val2))) = (value1, value2){
-        let res = f(val1, val2)?;
-        debug!("Float ARITHMETIC {val1}&{val2}={res}");
-        thread.call_stack.push_operand_value(Value::Float(res));
-        Ok(())
-    } else {
-        warn!("dat sin nich zwee floats to keck");
-        Err(VmError::ValidationError("Expected two floats".to_string()))
-    }
-}
-
-fn execute_d_arithmetic<F: FnOnce(f64, f64) -> VMResult<f64>>(thread: &JavaThread, f: F) -> VMResult<()> {
-    let value2 = thread.call_stack.pop_operand_value();
-    let value1 = thread.call_stack.pop_operand_value();
-    if let (Some(Value::Double(val1)), Some(Value::Double(val2))) = (value1, value2){
-        let res = f(val1, val2)?;
-        debug!("Double ARITHMETIC {val1}&{val2}={res}");
-        thread.call_stack.push_operand_value(Value::Double(res));
-        Ok(())
-    } else {
-        warn!("dat sin nich zwee doubles to keck");
-        Err(VmError::ValidationError("Expected two doubles".to_string()))
-    }
-}
-
-fn execute_ji_arithmetic<F: FnOnce(i64, i32) -> Result<i64, VmError>>(thread: &JavaThread, f: F) -> VMResult<()> {
-    let value2 = thread.call_stack.pop_operand_value();
-    let value1 = thread.call_stack.pop_operand_value();
-    if let (Some(Value::Long(val1)), Some(Value::Integer(val2))) = (value1, value2){
-        let res = f(val1, val2)?;
-        debug!("LongInt ARITHMETIC {val1}&{val2}={res}");
-        thread.call_stack.push_operand_value(Value::Long(res));
-        Ok(())
-    } else {
-        warn!("dat sin nich eene long und eene int du keck");
-        Err(VmError::ValidationError("Expected an int and a long".to_string()))
-    }
 }
 
 fn execute_invoke<'a>(ctx: Context<'a, '_>, next_pc: PC, index: u16, kind: InvokeKind, cam: &ClassAndMethod<'a>) -> VMPartialResult<Option<Value>> {
