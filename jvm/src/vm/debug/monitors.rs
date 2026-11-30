@@ -1,7 +1,7 @@
+use crate::vm::monitoring::MonitorAssociate;
+use log::{debug, info};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use log::{debug, info};
-use crate::vm::monitoring::MonitorAssociate;
 
 pub struct MonitorLogger {
     logged_events: RefCell<HashMap<MonitorAssociate, Vec<String>>>,
@@ -27,9 +27,9 @@ impl MonitorLogger {
     pub fn print(&self) {
         info!(target: "debug", "Monitor Tracker:");
         for (id, events) in self.logged_events.borrow().iter() {
-            info!(target: "debug", "Events for: {:?}", id);
-            for event in events.iter() {
-                debug!(target: "debug", "  ~ {}", event);
+            info!(target: "debug", "Events for: {id:?}");
+            for event in events {
+                debug!(target: "debug", "  ~ {event}");
             }
         }
     }

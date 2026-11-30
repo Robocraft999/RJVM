@@ -1,9 +1,9 @@
+use crate::vm::VmError;
 use crate::vm::java_error::JavaError;
 use crate::vm::java_thread::JavaThread;
-use crate::vm::native::{gen_delegate, invalidation, non_failing_some, NativeMethodRegistry};
+use crate::vm::native::{NativeMethodRegistry, gen_delegate, invalidation, non_failing_some};
 use crate::vm::result::{VMPartialResult, VMResultType};
 use crate::vm::value::{Reference, Value};
-use crate::vm::VmError;
 
 pub fn register_natives(registry: &mut NativeMethodRegistry) {
     registry.register("java/security/AccessController", "getStackAccessControlContext", "()Ljava/security/AccessControlContext;", delegate_get_stack_access_control_context);
@@ -25,7 +25,7 @@ gen_delegate!(delegate_do_privileged, |ctx, _obj_ref, args| {
         let clazz = ctx.vm.find_class_by_id(action_ref.class_id).unwrap();
         // FIXME clazz.find_method should be sufficient here
         let run = clazz.resolve_method_virtual("run", "()Ljava/lang/Object;").unwrap();
-        let res = JavaThread::invoke_subroutine(ctx, run, Some(action_ref), vec![]);
+        let res = JavaThread::invoke_subroutine(ctx, &run, Some(action_ref), vec![]);
 
         // invoke_frames_until returns occurred exceptions as Err(VmError::JavaException(JavaError::JavaExceptionThrown))
         // because it doesn't know whether it is a subroutine or not

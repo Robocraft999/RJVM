@@ -1,21 +1,15 @@
-use std::ffi::CString;
-use crate::vm::constants::classes::{JAVA_IO_FILE_INPUT_STREAM, JAVA_IO_FILE_OUTPUT_STREAM, JAVA_IO_UNIX_FILE_SYSTEM, JAVA_IO_IOEXCEPTION, JAVA_LANG_STRING, JAVA_IO_RANDOM_ACCESS_FILE, JAVA_LANG_STRING_ARR};
-use crate::vm::constants::{FILEDESCRIPTOR_fd_INDEX, FILEINPUTSTREAM_fd_INDEX, FILEINPUTSTREAM_path_INDEX, FILEOUTPUTSTREAM_fd_INDEX, FILE_path_INDEX, RANDOMACCESSFILE_fd_INDEX};
+use crate::vm::VmError;
+use crate::vm::constants::classes::{JAVA_IO_FILE_INPUT_STREAM, JAVA_IO_FILE_OUTPUT_STREAM, JAVA_IO_IOEXCEPTION, JAVA_IO_RANDOM_ACCESS_FILE, JAVA_IO_UNIX_FILE_SYSTEM, JAVA_LANG_STRING_ARR};
+use crate::vm::constants::{FILEDESCRIPTOR_fd_INDEX, FILEINPUTSTREAM_fd_INDEX, FILEOUTPUTSTREAM_fd_INDEX, FILE_path_INDEX, RANDOMACCESSFILE_fd_INDEX};
+use crate::vm::heap::array::ArrayContent;
 use crate::vm::java_thread::JavaThread;
-use crate::vm::native::{gen_delegate, invalidation, non_failing_none, non_failing_some, promote_exception, wrap_init, NativeMethodRegistry};
-use crate::vm::result::{VMPartialResult, VMResult, VMResultType};
+use crate::vm::native::{NativeMethodRegistry, gen_delegate, invalidation, non_failing_none, non_failing_some, promote_exception, wrap_init};
+use crate::vm::result::VMPartialResult;
 use crate::vm::value::{Reference, ReferenceType, Value};
-use crate::vm::{Context, VmError};
-use log::{debug, error, warn};
-use std::fs::File;
+use log::{debug, error};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::str::FromStr;
 use std::time::SystemTime;
-use libc::{c_int, stat64, FIONREAD};
-use parking_lot::RwLock;
-use crate::class_file::fields::field_type::FieldType;
-use crate::vm::heap::array::ArrayContent;
 
 mod util;
 
@@ -49,7 +43,7 @@ gen_delegate!(delegate_write_bytes, |ctx, obj_ref, args| {
                 if offset + amount -1 < raw.len() as i32 {
                     promote_exception!(util::write_bytes(ctx, fis_ref, raw.as_ptr(), *offset, *amount, *should_append, FILEOUTPUTSTREAM_fd_INDEX)?);
                 } else {
-                    error!(target: "native", "write_bytes: out of range")
+                    error!(target: "native", "write_bytes: out of range");
                 }
                 non_failing_none()
             } else {
@@ -166,7 +160,7 @@ gen_delegate!(delegate_get_boolean_attribute, |ctx, _obj_ref, args| {
                 attributes |= BA_DIRECTORY;
             }
         }
-        debug!(target: "native", "HILFE {:?} ({}), {}", path, attributes, attributes & BA_EXISTS);
+        debug!(target: "native", "HILFE {} ({}), {}", path.display(), attributes, attributes & BA_EXISTS);
         non_failing_some(Value::Integer(attributes))
     } else {
         invalidation!("Expected file as parameter")
@@ -192,7 +186,7 @@ gen_delegate!(delegate_last_modified_time, |ctx, _obj_ref, args| {
         let string_val = path_ref.get_field(FILE_path_INDEX);
         let path = ctx.vm.extract_string_from_value(string_val)?;
         let path = Path::new(&path);
-        let last_modified = path.metadata().map(|m| m.modified().unwrap().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64).unwrap_or(0);
+        let last_modified = path.metadata().map_or(0, |m| m.modified().unwrap().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64);
         non_failing_some(Value::Long(last_modified))
     } else {
         invalidation!("Expected file as parameter")
@@ -244,7 +238,7 @@ gen_delegate!(delegate_list, |ctx, _obj_ref, args| {
             .try_collect::<Vec<_>>()?;
 
         let arr_clazz = ctx.get_or_resolve_class(JAVA_LANG_STRING_ARR)?;
-        let arr = ctx.try_new_array(arr_clazz, strings)?;
+        let arr = ctx.try_new_array(arr_clazz, &strings)?;
         non_failing_some(Value::Reference(arr.id))
     } else {
         invalidation!("Expected File Parameter")

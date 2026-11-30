@@ -3,7 +3,7 @@ use crate::vm::constants::STRING_value_INDEX;
 use crate::vm::heap::array::ArrayContent;
 use crate::vm::jni::types::jobject;
 use crate::vm::result::VMResult;
-use crate::vm::{VmError, VM};
+use crate::vm::{VM, VmError};
 use parking_lot::RwLock;
 use std::fmt::{Debug, Formatter};
 
@@ -23,19 +23,19 @@ pub enum Value{
 impl Debug for Value{
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Value::Reference(rv) => {
+            Self::Reference(rv) => {
                 if rv.is_null(){
                     write!(f, "VNull")
                 } else {
-                    write!(f,"{:?}", rv)
+                    write!(f,"{rv:?}")
                 }
             },
-            Value::Uninitialized => write!(f, "VUninitialized"),
-            Value::Integer(value) => write!(f, "VInt ({})", value),
-            Value::Long(value) => write!(f, "VLong ({})", value),
-            Value::Float(value) => write!(f, "VFloat ({:.8})", value),
-            Value::Double(value) => write!(f, "VDouble ({:.8})", value),
-            Value::Dummy => write!(f, "VDummy")
+            Self::Uninitialized => write!(f, "VUninitialized"),
+            Self::Integer(value) => write!(f, "VInt ({value})"),
+            Self::Long(value) => write!(f, "VLong ({value})"),
+            Self::Float(value) => write!(f, "VFloat ({value:.8})"),
+            Self::Double(value) => write!(f, "VDouble ({value:.8})"),
+            Self::Dummy => write!(f, "VDummy")
         }
     }
 }
@@ -43,7 +43,7 @@ impl Debug for Value{
 impl Value{
     pub fn print(&self, vm: &VM) -> String {
         match self {
-            Value::Reference(id) => {
+            Self::Reference(id) => {
                 if id.is_null(){
                     "VNull".to_string()
                 } else {
@@ -51,61 +51,61 @@ impl Value{
                     format!("{:?}", rv.print(vm))
                 }
             },
-            Value::Uninitialized => "VUninitialized".to_string(),
-            Value::Integer(value) => format!("VInt ({})", value),
-            Value::Long(value) => format!("VLong ({})", value),
-            Value::Float(value) => format!("VFloat ({:.8})", value),
-            Value::Double(value) => format!("VDouble ({:.8})", value),
-            Value::Dummy => "VDummy".to_string(),
+            Self::Uninitialized => "VUninitialized".to_string(),
+            Self::Integer(value) => format!("VInt ({value})"),
+            Self::Long(value) => format!("VLong ({value})"),
+            Self::Float(value) => format!("VFloat ({value:.8})"),
+            Self::Double(value) => format!("VDouble ({value:.8})"),
+            Self::Dummy => "VDummy".to_string(),
         }
     }
 
     pub fn expect_int(&self) -> Result<i32, VmError> {
-        if let Value::Integer(value) = self{
+        if let Self::Integer(value) = self{
             Ok(*value)
         } else {
-            Err(VmError::ValidationError(format!("Expected integer but found {:?}", self)))
+            Err(VmError::ValidationError(format!("Expected integer but found {self:?}")))
         }
     }
 
     pub fn expect_long(&self) -> Result<i64, VmError> {
-        if let Value::Long(value) = self{
+        if let Self::Long(value) = self{
             Ok(*value)
         } else {
-            Err(VmError::ValidationError(format!("Expected long but found {:?}", self)))
+            Err(VmError::ValidationError(format!("Expected long but found {self:?}")))
         }
     }
 
     pub fn expect_float(&self) -> Result<f32, VmError> {
-        if let Value::Float(value) = self{
+        if let Self::Float(value) = self{
             Ok(*value)
         } else {
-            Err(VmError::ValidationError(format!("Expected float but found {:?}", self)))
+            Err(VmError::ValidationError(format!("Expected float but found {self:?}")))
         }
     }
 
     pub fn expect_double(&self) -> Result<f64, VmError> {
-        if let Value::Double(value) = self{
+        if let Self::Double(value) = self{
             Ok(*value)
         } else {
-            Err(VmError::ValidationError(format!("Expected double but found {:?}", self)))
+            Err(VmError::ValidationError(format!("Expected double but found {self:?}")))
         }
     }
     
-    pub fn get_computational_type(&self) -> i32{
+    pub const fn get_computational_type(&self) -> i32{
         match self {
-            Value::Uninitialized => -1,
-            Value::Reference(_) => 1,
-            Value::Integer(_) => 1,
-            Value::Long(_) => 2,
-            Value::Float(_) => 1,
-            Value::Double(_) => 2,
-            Value::Dummy => -1,
+            Self::Uninitialized | 
+            Self::Dummy => -1,
+            Self::Reference(_) | 
+            Self::Integer(_) | 
+            Self::Float(_) => 1,
+            Self::Long(_) | 
+            Self::Double(_) => 2,
         }
     }
 
-    pub fn is_null(&self) -> bool{
-        if let Value::Reference(r) = self{
+    pub const fn is_null(&self) -> bool{
+        if let Self::Reference(r) = self{
             r.is_null()
         } else {
             false
@@ -123,10 +123,10 @@ impl From<bool> for Value{
 pub struct RefId(pub u32);
 
 impl RefId {
-    pub const fn is_null(&self) -> bool {
+    pub const fn is_null(self) -> bool {
         self.0 == 0
     }
-    pub const fn nid(&self) -> jobject { self.0 as jobject }
+    pub const fn nid(self) -> jobject { self.0 as jobject }
 }
 
 macro_rules! gen_typed_get_field {
@@ -134,7 +134,8 @@ macro_rules! gen_typed_get_field {
         pub fn $name(&self, index: usize) -> VMResult<$res_type> {
             match &self.reference_type {
                 ReferenceType::Object(fields) => {
-                    if let Value::$typ(inner) = fields.read()[index] {
+                    let field = fields.read()[index];
+                    if let Value::$typ(inner) = field {
                         Ok(inner)
                     } else {
                         Err(VmError::ValidationError(format!("Expected {} field at '{}'", stringify!($typ), index)))
@@ -160,16 +161,16 @@ impl ReferenceValue{
     pub fn set_field(&self, index: usize, value: Value) {
         match &self.reference_type {
             ReferenceType::Object(fields) => {
-                fields.write()[index] = value
+                fields.write()[index] = value;
             }
             ReferenceType::Array(..) => {unimplemented!("This reference represents an array, please use 'set_element()'")}
-        };
+        }
     }
 
     pub fn get_field(&self, index: usize) -> Value{
         match &self.reference_type {
             ReferenceType::Object(fields) => {
-                fields.read()[index].clone()
+                fields.read()[index]
             }
             ReferenceType::Array(..) => {unimplemented!("This reference represents an array, please use 'get_element()'")}
         }
@@ -185,9 +186,9 @@ impl ReferenceValue{
         match &self.reference_type {
             ReferenceType::Object(..) => {unimplemented!("This reference represents an object, please use 'set_field()'")}
             ReferenceType::Array(content) => {
-                content.write().set(index, value)
+                content.write().set(index, value);
             }
-        };
+        }
     }
 
     pub fn get_element(&self, index: usize) -> Value{
@@ -222,40 +223,40 @@ impl ReferenceValue{
         }
     }
 
-    pub fn is_null(&self) -> bool{
+    pub const fn is_null(&self) -> bool{
         self.id.is_null()
     }
 
-    pub fn print<'a>(&self, vm: &VM<'a>) -> String {
+    pub fn print(&self, vm: &VM) -> String {
         format!("VRef [ id: {:?}, class: {}:{}, type: {}, components: [{}] ]",
                 self.id.0,
-                &self.class_name, &self.class_id.0,
+                self.class_name, self.class_id.0,
                 if matches!(self.reference_type, ReferenceType::Object(..)) { "Object" } else { "Array" },
                 self.get_components_printable(vm).join(", ")
         )
     }
 
-    fn get_components_printable<'a>(&self, vm: &VM<'a>) -> Vec<String>{
+    fn get_components_printable(&self, vm: &VM) -> Vec<String>{
         let object = |field: &Value| match field {
             Value::Reference(id) => {
                 if id.is_null() { return "Null".to_owned(); }
                 let rv = vm.resolve_object_by_id(*id).unwrap();
                 if rv.class_name == "java/lang/String" {
-                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_string_from_ref(rv).unwrap_or("VMError".to_owned()))
+                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_string_from_ref(rv).unwrap_or_else(|_| "VMError".to_owned()))
                 } else if rv.class_name == "[C"{
-                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_string_from_char_arr(field.clone()).unwrap_or("VMError".to_owned()))
+                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_string_from_char_arr(*field).unwrap_or_else(|_| "VMError".to_owned()))
                 } else if rv.class_name == "java/lang/Class" {
-                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_class_name_from_class_ref(rv).unwrap_or("VMError".to_owned()))
+                    format!("{:?}:{}:{:?}->'{}'", rv.id.0, rv.class_name, rv.class_id.0, vm.extract_class_name_from_class_ref(rv).unwrap_or_else(|_| "VMError".to_owned()))
                 } else {
                     format!("{:?}:{}:{:?}", rv.id.0, rv.class_name, rv.class_id.0)
                 }
             }
-            _ => format!("{:?}", field)
+            _ => format!("{field:?}")
         };
         match &self.reference_type {
             ReferenceType::Object(fields) => {
                 if self.class_name == "java/lang/String" {
-                    let internal = vm.extract_string_from_char_arr(self.get_field(STRING_value_INDEX)).unwrap_or("VMError".to_string());
+                    let internal = vm.extract_string_from_char_arr(self.get_field(STRING_value_INDEX)).unwrap_or_else(|_| "VMError".to_owned());
                     let mut components = Vec::new();
                     components.push(internal);
                     let mut other_fields = fields.read().iter().skip(1).map(object).collect();
@@ -271,23 +272,24 @@ impl ReferenceValue{
                 if content.is_char() {
                     vec![content.get_as_string().unwrap()]
                 } else if content.is_byte() {
-                    content.as_vec().iter().map(|e| if let Value::Integer(val) = e {format!("{:02x}", val)} else {format!("{e:?}")}).collect()
+                    content.as_vec().iter().map(|e| if let Value::Integer(val) = e {format!("{val:02x}")} else {format!("{e:?}")}).collect()
                 } else {
                     let mut vec = Vec::new();
                     let mut null_counter = 0;
-                    for value in content.as_vec().iter(){
+                    for value in &content.as_vec() {
                         if value.is_null() {
                             null_counter += 1;
                         } else {
                             if null_counter > 0{
-                                vec.push(format!("{}xNull", null_counter));
+                                vec.push(format!("{null_counter}xNull"));
                                 null_counter = 0;
                             }
-                            vec.push(object(&value));
+                            vec.push(object(value));
                         }
                     }
+                    drop(content);
                     if null_counter > 0{
-                        vec.push(format!("{}xNull", null_counter));
+                        vec.push(format!("{null_counter}xNull"));
                     }
                     vec
                 }
