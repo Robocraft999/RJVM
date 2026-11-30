@@ -167,7 +167,7 @@ impl<T> RawArray<T> {
         if index < self.len {
             Some(unsafe { self.get_unchecked(index) })
         } else {
-            warn!("[RawArray]: Getting out of bounds");
+            warn!("[RawArray]: Getting out of bounds: {} (len is {})", index, self.len);
             None
         }
     }
@@ -180,7 +180,7 @@ impl<T> RawArray<T> {
         if index < self.len {
             unsafe { self.set_unchecked(index, value) }
         } else {
-            error!("[RawArray]: Setting out of bounds");
+            error!("[RawArray]: Setting out of bounds: {} (len is {})", index, self.len);
         }
     }
 

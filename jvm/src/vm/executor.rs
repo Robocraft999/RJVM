@@ -113,6 +113,13 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                     debug!("XALOAD: {array:?}[{index}]");
                     if let Some(Value::Reference(array_id)) = array{
                         let array_ref = wrap_error!(ctx.vm.resolve_object_by_id(array_id));
+                        #[cfg(feature = "validation")]
+                        {
+                            let len = array_ref.get_length();
+                            if index as usize >= len {
+                                return Some(Err(VmError::ValidationError(format!("IndexOutOfBounds: {index} with length {len}"))))
+                            }
+                        }
                         ctx.thread.call_stack.push_operand_value(array_ref.get_element(index as usize));
                     }
                 }
@@ -133,6 +140,13 @@ pub fn execute_current_block<'a>(ctx: Context<'a, '_>, class_and_method: &ClassA
                         let array_ref = wrap_error!(ctx.vm.resolve_object_by_id(array_id));
                         #[cfg(feature = "debug")]
                         ctx.thread.debug_helper.tracker.push_object_event(array_id, format!("Setting [{}] to:\n    {:?}", index, array_ref.print(ctx.vm)));
+                        #[cfg(feature = "validation")]
+                        {
+                            let len = array_ref.get_length();
+                            if index as usize >= len {
+                                return Some(Err(VmError::ValidationError(format!("IndexOutOfBounds: {index} with length {len}"))))
+                            }
+                        }
                         array_ref.set_element(index as usize, value);
                     }
                 }
